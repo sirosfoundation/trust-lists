@@ -57,8 +57,8 @@ jobs:
         uses: sirosfoundation/g119612@v0.7.0
         with:
           # The action installs the latest tsl-tool unless a version is given. The signer
-          # hosts run x86-64 baseline CPUs, and tsl-tool v0.8.0 to v0.8.3 need x86-64-v3.
-          version: v0.7.0
+          # hosts run x86-64 baseline CPUs. tsl-tool v0.8.0 to v0.8.3 need x86-64-v3; v0.8.4 is the first release built to run on them.
+          version: v0.8.4
 
       - name: Configure persistent SoftHSM2
         if: inputs.signing_mode == 'softhsm'
