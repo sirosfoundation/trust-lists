@@ -160,7 +160,7 @@ cmd_add() {
   run install -d -m 0755 "$etc"
   if [[ $DRY -eq 0 ]]; then
     printf 'NAME=%s\nSERIAL=%s\nREPO=%s\nUSER=%s\nGROUP=%s\n' "$name" "$serial" "$repo" "$user" "$group" > "$etc/instance.env"
-    printf 'connector = yhusb://serial=%s\ndebug = 0\n' "$serial" > "$etc/yubihsm_pkcs11.conf"
+    printf 'connector = yhusb://serial=%s\n' "$serial" > "$etc/yubihsm_pkcs11.conf"
     chmod 0644 "$etc/instance.env" "$etc/yubihsm_pkcs11.conf"
   else
     echo "   [dry-run] write $etc/instance.env and $etc/yubihsm_pkcs11.conf (connector = yhusb://serial=$serial)"
