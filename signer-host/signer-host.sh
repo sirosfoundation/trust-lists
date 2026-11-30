@@ -199,7 +199,9 @@ RULE
   module=$(ls /usr/lib/*/pkcs11/yubihsm_pkcs11.so 2>/dev/null | head -1 || true)
   if [[ $DRY -eq 0 ]]; then
     # every job of this instance sees its own HSM and nobody else's
-    printf 'YUBIHSM_PKCS11_CONF=%s/yubihsm_pkcs11.conf\nSIGNER_INSTANCE=%s\n' "$etc" "$name" > "$rdir/.env"
+    # the HSM runs with force-audit; jobs append the entries they read from its log here
+    install -d -m 0750 -o "$user" -g "$group" "$ihome/audit"
+    printf 'YUBIHSM_PKCS11_CONF=%s/yubihsm_pkcs11.conf\nSIGNER_INSTANCE=%s\nYUBIHSM_AUDIT_DIR=%s/audit\n' "$etc" "$name" "$ihome" > "$rdir/.env"
     chown "$user:$group" "$rdir/.env"
   fi
   if [[ ! -f "$rdir/.runner" ]]; then
