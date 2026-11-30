@@ -19,6 +19,13 @@
 #   sudo signer-host.sh add <name> --hsm-serial <serial> --repo <owner/repo> [--labels a,b] [--runner-token <token>]
 #   signer-host.sh status [<name>]
 #   sudo signer-host.sh remove <name> [--purge]
+#   signer-host.sh assignments
+#   sudo signer-host.sh unassign <serial> --confirm-hsm-wiped
+#
+# HSM assignments: every HSM belongs to exactly one instance, recorded in assignments.conf next to this
+# script (committed, reviewed) and in /etc/signers/assignments.conf on the host. A conflicting
+# assignment is an error; nothing here reassigns an HSM on its own. A reassignment is a change of
+# assignments.conf in a pull request, after the HSM was wiped (see README.md).
 #
 # --dry-run (anywhere on the line) prints the steps and changes nothing.
 set -euo pipefail
@@ -28,11 +35,33 @@ HOME_DIR=/srv/signers
 UDEV_DIR=/etc/udev/rules.d
 VENDOR=1050; PRODUCT=0030          # YubiHSM 2
 DRY=0
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+ASSIGN_REPO="$SCRIPT_DIR/assignments.conf"     # committed with the script: serial|instance|repository|date|note
+ASSIGN_HOST="$STATE_DIR/assignments.conf"      # the same on the host, written by add
 
 die() { echo "error: $*" >&2; exit 1; }
 say() { echo "== $*"; }
 run() { if [[ $DRY -eq 1 ]]; then echo "   [dry-run] $*"; else "$@"; fi; }
 need_root() { [[ $DRY -eq 1 || $EUID -eq 0 ]] || die "run as root (sudo)"; }
+# assignment_of <serial>: the instance that owns the HSM according to either file ("" when unassigned)
+assignment_of() {
+  local f owner=""
+  for f in "$ASSIGN_REPO" "$ASSIGN_HOST"; do
+    [[ -f $f ]] || continue
+    owner=$(awk -F'|' -v s="$1" '$0 !~ /^#/ && $1==s {print $2; exit}' "$f")
+    [[ -z $owner ]] || { echo "$owner"; return 0; }
+  done
+}
+# serial_of <instance>: the HSM that the manifests assign to the instance ("" when none)
+serial_of() {
+  local f serial=""
+  for f in "$ASSIGN_REPO" "$ASSIGN_HOST"; do
+    [[ -f $f ]] || continue
+    serial=$(awk -F'|' -v n="$1" '$0 !~ /^#/ && $2==n {print $1; exit}' "$f")
+    [[ -z $serial ]] || { echo "$serial"; return 0; }
+  done
+}
+
 valid_name() { [[ "$1" =~ ^[a-z][a-z0-9-]{1,30}$ ]] || die "instance name must match ^[a-z][a-z0-9-]{1,30}\$ (got '$1')"; }
 
 # ── attached YubiHSMs: "serial bus/dev" per line (needs no privileges) ────────────────────────────
@@ -98,7 +127,16 @@ cmd_add() {
   [[ "$serial" =~ ^[0-9]{10}$ ]] || die "serial must be the 10 digits that list-hsm prints"
   [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "--repo must be owner/repo"
 
-  # one HSM belongs to one instance
+  # an HSM belongs to one instance, as recorded in assignments.conf; nothing here overrides it
+  local owner assigned
+  owner=$(assignment_of "$serial")
+  if [[ -n $owner && $owner != "$name" ]]; then
+    die "HSM $serial is assigned to instance '$owner' (assignments.conf); it is not given to '$name'. A reassignment is a reviewed change of assignments.conf after the HSM was wiped."
+  fi
+  assigned=$(serial_of "$name")
+  if [[ -n $assigned && $assigned != "$serial" ]]; then
+    die "instance '$name' is assigned HSM $assigned (assignments.conf), not $serial"
+  fi
   local other
   for other in "$STATE_DIR"/*/instance.env; do
     [[ -f $other ]] || continue
@@ -192,6 +230,17 @@ DROP
     echo "   already registered as $(jq -r .agentName "$rdir/.runner")"
   fi
 
+  say "HSM assignment"
+  if [[ $DRY -eq 0 ]]; then
+    install -d -m 0755 "$STATE_DIR"
+    if ! grep -q "^${serial}|${name}|" "$ASSIGN_HOST" 2>/dev/null; then
+      printf '%s|%s|%s|%s|%s\n' "$serial" "$name" "$repo" "$(date -u +%F)" "recorded by signer-host.sh add" >> "$ASSIGN_HOST"
+    fi
+    chmod 0644 "$ASSIGN_HOST"
+  fi
+  echo "   HSM $serial belongs to instance $name"
+  [[ -n $owner ]] || echo "   note: add the line '$serial|$name|$repo|$(date -u +%F)|<note>' to assignments.conf in the repository"
+
   say "summary for instance $name"
   echo "   runner user : $user (not root), group $group"
   echo "   HSM         : $serial via yhusb://serial=$serial"
@@ -219,6 +268,28 @@ cmd_status() {
     fi
     printf '  USB node: %s\n' "$(for l in $(attached_hsms | awk -v s="$serial" '$1==s{print $2}'); do ls -l "/dev/bus/usb/$(printf %03d "${l%/*}")/$(printf %03d "${l#*/}")" 2>/dev/null | awk '{print $1,$3,$4}'; done)"
   done
+}
+
+cmd_assignments() {
+  local f
+  for f in "$ASSIGN_REPO" "$ASSIGN_HOST"; do
+    [[ -f $f ]] || continue
+    echo "# $f"
+    grep -v '^$' "$f"
+  done
+  [[ -f $ASSIGN_REPO || -f $ASSIGN_HOST ]] || echo "no assignments"
+}
+
+cmd_unassign() {
+  need_root
+  local serial="${1:-}"; shift || true
+  [[ "$serial" =~ ^[0-9]{10}$ ]] || die "usage: unassign <serial> --confirm-hsm-wiped"
+  [[ "${1:-}" == "--confirm-hsm-wiped" ]] || die "an assignment ends only after the keys and the root certificate on the HSM were destroyed; pass --confirm-hsm-wiped to confirm that, and change assignments.conf in a pull request"
+  local owner; owner=$(assignment_of "$serial")
+  [[ -n $owner ]] || die "HSM $serial has no assignment"
+  [[ ! -f "$STATE_DIR/$owner/instance.env" ]] || die "instance $owner still exists; remove it first (remove $owner)"
+  run sed -i "/^${serial}|/d" "$ASSIGN_HOST"
+  echo "removed from $ASSIGN_HOST; remove the line from $ASSIGN_REPO in a pull request"
 }
 
 cmd_remove() {
@@ -254,5 +325,7 @@ case "${1:-help}" in
   add) shift; cmd_add "$@" ;;
   status) shift; cmd_status "$@" ;;
   remove) shift; cmd_remove "$@" ;;
-  *) sed -n '2,/^set -euo/p' "$0" | sed 's/^# \{0,1\}//' | head -32; exit 2 ;;
+  assignments) cmd_assignments ;;
+  unassign) shift; cmd_unassign "$@" ;;
+  *) sed -n '2,/^set -euo/p' "$0" | sed 's/^# \{0,1\}//' | head -48; exit 2 ;;
 esac

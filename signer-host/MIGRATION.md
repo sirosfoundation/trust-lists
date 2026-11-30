@@ -9,7 +9,7 @@ The YubiHSM key is a new key, so the trust anchor changes: `certs/root-signer.pe
 ## Plan
 
 1. **Inventory** who pins `https://trust.siros.org/root-signer.pem`, and agree a date for the cutover with them.
-2. **Second HSM.** Attach a YubiHSM for this instance (the instance has an HSM of its own; `signer-host.sh list-hsm` shows the serial).
+2. **Second HSM.** Attach a YubiHSM for this instance (the instance has an HSM of its own; `signer-host.sh list-hsm` shows the serial). The first YubiHSM of `carol`, serial 0034332292, is assigned to the APTITUDE instance and is not used here (see [HSM assignments](README.md#hsm-assignments)); add the new serial to `assignments.conf`.
 3. **Instance.** `sudo ./signer-host.sh add siros-trust-lists --hsm-serial <serial> --repo sirosfoundation/trust-lists --runner-token <token>`.
 4. **Ceremony** on that HSM, as for the other instances. The new root certificate is written to `certs/root-signer.pem` on a branch.
 5. **Secrets and workflow.** Add the `YUBIHSM_*` secrets. In `publish.yml`, `reissue-signing-cert.yml` and the `runs-on` of the build job use `[self-hosted, Linux, X64, signer, siros-trust-lists]` for the non-dev modes.
