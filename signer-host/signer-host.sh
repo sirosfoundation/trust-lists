@@ -98,8 +98,9 @@ cmd_packages() {
   export DEBIAN_FRONTEND=noninteractive
   run apt-get update -q
   # yubihsm-pkcs11 talks to the device directly over USB (connector URL yhusb://), so the
-  # yubihsm-connector daemon is not needed. opensc provides pkcs11-tool for the workflows.
-  run apt-get install -y -q yubihsm-shell yubihsm-pkcs11 opensc openssl curl jq git file ca-certificates util-linux
+  # yubihsm-connector daemon is not needed; libyubihsm-usb2 is the USB backend, a separate package
+  # that yubihsm-shell does not pull in. opensc provides pkcs11-tool for the workflows.
+  run apt-get install -y -q yubihsm-shell yubihsm-pkcs11 libyubihsm-usb2 libyubihsm-http2 opensc openssl curl jq git file ca-certificates util-linux
   local mod
   mod=$(ls /usr/lib/*/pkcs11/yubihsm_pkcs11.so 2>/dev/null | head -1 || true)
   echo "   PKCS#11 module: ${mod:-NOT FOUND}"
