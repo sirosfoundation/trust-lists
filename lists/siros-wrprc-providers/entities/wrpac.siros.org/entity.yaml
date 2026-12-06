@@ -1,0 +1,23 @@
+entityId: "https://wrpac.siros.org"
+
+names:
+  - language: en
+    value: "SIROS Registration Certificate Provider"
+
+address:
+  postal:
+    streetAddress: "c/o SIROS Foundation"
+    locality: "Stockholm"
+    countryName: "SE"
+  electronic:
+    - "mailto:info@siros.org"
+
+informationURI:
+  - language: en
+    value: "https://wrpac.siros.org/"
+
+services:
+  - serviceNames:
+      - language: en
+        value: "Registration certificate issuance"
+    serviceType: "http://uri.etsi.org/19602/SvcType/WRPRC/Issuance"
